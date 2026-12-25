@@ -15,9 +15,10 @@ Spreadsheets hide decision fragility. When engineering teams evaluate architectu
 `weighpoint` turns high-stakes technical trade-offs into **auditable, stress-tested Architecture Decision Records** 100% locally in your browser:
 
 - **Exact Analytical Rank-Reversal Solver** — solves directly for the exact weight perturbation where `#2` overtakes `#1` on every criterion and classifies the decision as `ROBUST`, `MODERATE`, or `FRAGILE`.
-- **Live SVG Sensitivity Tornado Chart** — visualizes the `#1 vs. #2` margin sweep across a `-50%` to `+50%` weight change per criterion, highlighting axes that cross the `0.00` rank-flip threshold.
-- **Pre-Mortem & Revisit Triggers** — capture failure modes, measurable 90-day early warning signals, and concrete mitigations right alongside your decision scores.
-- **Git-Ready `ADR-001.md` & `.weighpoint.json` Export** — copy or download a clean Markdown ADR ready to commit into `docs/adr/`, plus save/reload full JSON snapshots offline.
+- **"Freeze Weights Before Scoring" Anti-Bias Mode** — lock criterion weights with a UTC timestamp before scoring options, and record weight-governance status directly in exported `ADR-001.md`.
+- **Live SVG Sensitivity Tornado Chart & Full Matrix Editing** — rename, summarize, add, or delete options and criteria live while watching the `#1 vs. #2` sensitivity sweep update instantaneously.
+- **Shareable `#state=` URL & Peer Reviewer Disagreement Diff** — share full matrices with zero backend via URL hash and compare teammates' `.weighpoint.json` files to spotlight high-disagreement scores (`Δ >= 3`).
+- **Pre-Mortem & Git-Ready `ADR-001.md` Export** — capture failure modes, 90-day early warning signals, and mitigations alongside your decision scores and export clean Markdown ready for `docs/adr/`.
 
 ---
 

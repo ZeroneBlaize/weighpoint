@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzeDecision,
+  compareReviewerWorkspaces,
+  decodeWorkspaceFromHash,
+  encodeWorkspaceToHash,
   evaluateWeightedScore,
   generateAdrMarkdown,
   type DecisionWorkspace,
@@ -73,5 +76,28 @@ describe('weighpoint analytical sensitivity engine', () => {
     expect(md).toContain('## Pre-Mortem Failure Modes & Revisit Triggers');
     expect(md).toContain('PostgreSQL');
     expect(md).toContain('Write IOPS saturation');
+  });
+
+  it('round-trips zero-backend URL #state hash, tracks weight-lock governance, and detects peer disagreements >= 3', () => {
+    const locked: DecisionWorkspace = {
+      ...SAMPLE_WS,
+      weightsLockedAt: '2026-12-25 10:00 UTC',
+      weightsEditedAfterLock: false,
+    };
+    const hash = encodeWorkspaceToHash(locked);
+    expect(hash.startsWith('#state=')).toBe(true);
+    const decoded = decodeWorkspaceFromHash(hash);
+    expect(decoded?.title).toBe(locked.title);
+    expect(decoded?.weightsLockedAt).toBe('2026-12-25 10:00 UTC');
+
+    const md = generateAdrMarkdown(locked, analyzeDecision(locked));
+    expect(md).toContain('Frozen before scoring (2026-12-25 10:00 UTC)');
+
+    const peer: DecisionWorkspace = structuredClone(SAMPLE_WS);
+    peer.options[0].scores.scale = 10; // Primary had 6 -> delta 4 >= 3
+    const diffs = compareReviewerWorkspaces(SAMPLE_WS, peer, 3);
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0].criterionName).toBe('Write Scaling');
+    expect(diffs[0].delta).toBe(4);
   });
 });

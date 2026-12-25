@@ -6,20 +6,28 @@ import {
   Download,
   FileJson,
   FileText,
+  Link2,
+  Lock,
   Moon,
   Plus,
   Scale,
   Sun,
   Trash2,
+  Unlock,
   Upload,
+  Users,
 } from 'lucide-react';
 import { TornadoChart } from './components/TornadoChart';
 import {
   analyzeDecision,
+  compareReviewerWorkspaces,
+  decodeWorkspaceFromHash,
+  encodeWorkspaceToHash,
   generateAdrMarkdown,
   slugifyTitle,
   type DecisionWorkspace,
   type PreMortemRisk,
+  type ReviewerDisagreement,
 } from './lib/decisionEngine';
 import { DECISION_PRESETS } from './lib/presets';
 
@@ -39,10 +47,18 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [activeTab, setActiveTab] = useState<ActiveTab>('matrix');
   const [presetId, setPresetId] = useState<string>(DECISION_PRESETS[0].id);
-  const [ws, setWs] = useState<DecisionWorkspace>(() => structuredClone(DECISION_PRESETS[0].workspace));
+  const [ws, setWs] = useState<DecisionWorkspace>(() => {
+    const fromHash =
+      typeof window !== 'undefined' ? decodeWorkspaceFromHash(window.location.hash) : null;
+    return fromHash ?? structuredClone(DECISION_PRESETS[0].workspace);
+  });
   const [copied, setCopied] = useState(false);
+  const [sharedCopied, setSharedCopied] = useState(false);
   const [statusNote, setStatusNote] = useState('');
+  const [peerLabel, setPeerLabel] = useState<string>('');
+  const [disagreements, setDisagreements] = useState<ReviewerDisagreement[]>([]);
   const importRef = useRef<HTMLInputElement | null>(null);
+  const peerRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -60,11 +76,93 @@ export function App() {
   };
 
   const updateCriterionWeight = (id: string, raw: string) => {
+    if (ws.weightsLockedAt && !ws.weightsEditedAfterLock) return;
     const val = Math.max(0, Math.min(100, Number.parseFloat(raw) || 0));
     setWs((prev) => ({
       ...prev,
       criteria: prev.criteria.map((c) => (c.id === id ? { ...c, weight: val } : c)),
     }));
+  };
+
+  const toggleWeightLock = () => {
+    setWs((prev) => {
+      if (!prev.weightsLockedAt) {
+        return {
+          ...prev,
+          weightsLockedAt: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+          weightsEditedAfterLock: false,
+        };
+      }
+      if (!prev.weightsEditedAfterLock) {
+        return {
+          ...prev,
+          weightsEditedAfterLock: true,
+        };
+      }
+      return {
+        ...prev,
+        weightsLockedAt: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
+        weightsEditedAfterLock: false,
+      };
+    });
+  };
+
+  const weightsFrozen = Boolean(ws.weightsLockedAt && !ws.weightsEditedAfterLock);
+
+  const updateOptionMeta = (id: string, patch: { name?: string; summary?: string }) => {
+    setWs((prev) => ({
+      ...prev,
+      options: prev.options.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+    }));
+  };
+
+  const removeOption = (id: string) => {
+    setWs((prev) => {
+      if (prev.options.length <= 2) return prev;
+      return {
+        ...prev,
+        options: prev.options.filter((o) => o.id !== id),
+      };
+    });
+  };
+
+  const handleCopyShareUrl = async () => {
+    const hash = encodeWorkspaceToHash(ws);
+    window.history.replaceState(null, '', hash);
+    const fullUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setSharedCopied(true);
+      setStatusNote('Copied zero-backend shareable URL to clipboard.');
+      window.setTimeout(() => setSharedCopied(false), 1800);
+    } catch {
+      setStatusNote('Updated browser address bar with shareable #state URL.');
+    }
+  };
+
+  const handlePeerCompare = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const peer = JSON.parse(String(reader.result)) as DecisionWorkspace;
+        if (peer.version === '1.0' && Array.isArray(peer.options)) {
+          const diffs = compareReviewerWorkspaces(ws, peer, 3);
+          setPeerLabel(file.name);
+          setDisagreements(diffs);
+          setStatusNote(
+            diffs.length > 0
+              ? `Compared against ${file.name}: found ${diffs.length} high-disagreement score(s) (>= 3 pts).`
+              : `Compared against ${file.name}: full reviewer consensus (all deltas < 3 pts).`,
+          );
+        }
+      } catch {
+        setStatusNote('Could not parse peer reviewer JSON file.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   const updateCriterionName = (id: string, name: string) => {
@@ -266,6 +364,14 @@ export function App() {
               </div>
 
               <div className="btn-group">
+                <button type="button" className="btn-secondary" onClick={() => void handleCopyShareUrl()}>
+                  {sharedCopied ? <Check size={14} /> : <Link2 size={14} />}
+                  {sharedCopied ? 'Link Copied' : 'Share URL'}
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => peerRef.current?.click()}>
+                  <Users size={14} />
+                  Compare Peer
+                </button>
                 <button type="button" className="btn-secondary" onClick={() => importRef.current?.click()}>
                   <Upload size={14} />
                   Load JSON
@@ -301,6 +407,7 @@ export function App() {
               </div>
             </div>
             <input ref={importRef} type="file" accept=".json" hidden onChange={handleImport} />
+            <input ref={peerRef} type="file" accept=".json" hidden onChange={handlePeerCompare} />
             {statusNote && (
               <p className="muted-note" style={{ marginBottom: 0 }}>
                 {statusNote}
@@ -344,6 +451,15 @@ export function App() {
               <div className="panel-head">
                 <h1 className="panel-title">Weighted Criteria &amp; Option Scores (0-10)</h1>
                 <div className="btn-group">
+                  <button
+                    type="button"
+                    className={weightsFrozen ? 'btn-primary' : 'btn-secondary'}
+                    data-testid="lock-weights-btn"
+                    onClick={toggleWeightLock}
+                  >
+                    {weightsFrozen ? <Lock size={14} /> : <Unlock size={14} />}
+                    {weightsFrozen ? 'Weights Frozen' : 'Freeze Weights'}
+                  </button>
                   <button type="button" className="btn-secondary" onClick={addCriterion}>
                     <Plus size={14} />
                     Criterion
@@ -355,6 +471,12 @@ export function App() {
                 </div>
               </div>
               <div className="panel-body">
+                {weightsFrozen && (
+                  <p className="muted-note" style={{ marginTop: 0 }}>
+                    Anti-bias mode active: weights frozen at <code>{ws.weightsLockedAt}</code>. Recorded inside
+                    exported ADR.
+                  </p>
+                )}
                 <div className="table-scroll">
                   <table className="matrix-table">
                     <thead>
@@ -363,7 +485,26 @@ export function App() {
                         <th>Weight</th>
                         <th>Share</th>
                         {ws.options.map((o) => (
-                          <th key={o.id}>{o.name}</th>
+                          <th key={o.id}>
+                            <div className="opt-head-cell">
+                              <input
+                                type="text"
+                                className="opt-name-input"
+                                aria-label={`Option name ${o.name}`}
+                                value={o.name}
+                                onChange={(e) => updateOptionMeta(o.id, { name: e.target.value })}
+                              />
+                              <button
+                                type="button"
+                                className="icon-btn tiny-icon"
+                                aria-label={`Delete option ${o.name}`}
+                                disabled={ws.options.length <= 2}
+                                onClick={() => removeOption(o.id)}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </th>
                         ))}
                         <th aria-label="Delete criterion" />
                       </tr>
@@ -388,6 +529,7 @@ export function App() {
                                 type="number"
                                 min={0}
                                 max={100}
+                                disabled={weightsFrozen}
                                 className="num-input"
                                 aria-label={`Weight for ${c.name}`}
                                 value={c.weight}
@@ -437,11 +579,18 @@ export function App() {
                 <div className="rank-list">
                   {report.ranked.map((r) => (
                     <div key={r.option.id} className="rank-row" data-winner={r.rank === 1}>
-                      <div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
                         <strong>
                           #{r.rank} {r.option.name}
                         </strong>
-                        <div className="muted-note">{r.option.summary || 'Candidate option'}</div>
+                        <input
+                          type="text"
+                          className="opt-summary-input"
+                          aria-label={`Summary for ${r.option.name}`}
+                          placeholder="Brief architectural trade-off summary..."
+                          value={r.option.summary}
+                          onChange={(e) => updateOptionMeta(r.option.id, { summary: e.target.value })}
+                        />
                       </div>
                       <span className="kpi-mono" style={{ fontWeight: 700, fontSize: 16 }}>
                         {r.weightedScore.toFixed(2)}
@@ -451,6 +600,27 @@ export function App() {
                 </div>
 
                 <TornadoChart report={report} />
+
+                {peerLabel && (
+                  <div className="peer-diff-box">
+                    <strong>Peer Review Diff ({peerLabel})</strong>
+                    {disagreements.length === 0 ? (
+                      <p className="muted-note" style={{ margin: '4px 0 0' }}>
+                        No score gaps &ge; 3 points detected between reviewers.
+                      </p>
+                    ) : (
+                      <ul className="peer-diff-list">
+                        {disagreements.map((d, idx) => (
+                          <li key={idx}>
+                            <strong>{d.optionName}</strong> &middot; {d.criterionName}: You{' '}
+                            <code>{d.primaryScore}</code> vs Peer <code>{d.peerScore}</code> (
+                            <code>&Delta;{d.delta}</code>)
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </div>
             </aside>
           </div>

@@ -26,9 +26,19 @@ export interface DecisionWorkspace {
   title: string;
   status: 'Proposed' | 'Accepted' | 'Superseded';
   context: string;
+  weightsLockedAt?: string | null;
+  weightsEditedAfterLock?: boolean;
   criteria: Criterion[];
   options: DecisionOption[];
   preMortem: PreMortemRisk[];
+}
+
+export interface ReviewerDisagreement {
+  optionName: string;
+  criterionName: string;
+  primaryScore: number;
+  peerScore: number;
+  delta: number;
 }
 
 export interface RankedOption {
@@ -203,6 +213,12 @@ export function generateAdrMarkdown(ws: DecisionWorkspace, report: SensitivityRe
   const runnerUp = report.ranked[1];
   const dateStr = new Date().toISOString().slice(0, 10);
 
+  const weightLockLabel = ws.weightsLockedAt
+    ? ws.weightsEditedAfterLock
+      ? `Unlocked & edited post-freeze (initially frozen ${ws.weightsLockedAt})`
+      : `Frozen before scoring (${ws.weightsLockedAt})`
+    : 'Unlocked (not frozen prior to scoring)';
+
   const lines: string[] = [
     `# ADR-${ws.adrNumber}: ${ws.title}`,
     '',
@@ -212,6 +228,7 @@ export function generateAdrMarkdown(ws: DecisionWorkspace, report: SensitivityRe
     `- **Decision Robustness:** \`${report.fragility}\`${
       runnerUp ? ` (margin over ${runnerUp.option.name}: +${report.margin.toFixed(2)} pts)` : ''
     }`,
+    `- **Weight Governance:** ${weightLockLabel}`,
     '',
     '## Context & Problem Statement',
     '',
@@ -281,4 +298,62 @@ export function generateAdrMarkdown(ws: DecisionWorkspace, report: SensitivityRe
   );
 
   return lines.join('\n');
+}
+
+export function encodeWorkspaceToHash(ws: DecisionWorkspace): string {
+  const json = JSON.stringify(ws);
+  const bytes = new TextEncoder().encode(json);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return `#state=${btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+}
+
+export function decodeWorkspaceFromHash(hash: string): DecisionWorkspace | null {
+  if (!hash.startsWith('#state=')) return null;
+  try {
+    let b64 = hash.slice('#state='.length).replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as DecisionWorkspace;
+    if (parsed.version === '1.0' && Array.isArray(parsed.criteria) && Array.isArray(parsed.options)) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function compareReviewerWorkspaces(
+  primary: DecisionWorkspace,
+  peer: DecisionWorkspace,
+  threshold = 3,
+): ReviewerDisagreement[] {
+  const peerOptByName = new Map(peer.options.map((o) => [o.name.trim().toLowerCase(), o]));
+  const peerCritByName = new Map(peer.criteria.map((c) => [c.name.trim().toLowerCase(), c]));
+  const out: ReviewerDisagreement[] = [];
+
+  for (const opt of primary.options) {
+    const pOpt = peerOptByName.get(opt.name.trim().toLowerCase());
+    if (!pOpt) continue;
+    for (const crit of primary.criteria) {
+      const pCrit = peerCritByName.get(crit.name.trim().toLowerCase());
+      if (!pCrit) continue;
+      const s1 = opt.scores[crit.id] ?? 0;
+      const s2 = pOpt.scores[pCrit.id] ?? 0;
+      const delta = Math.abs(s1 - s2);
+      if (delta >= threshold) {
+        out.push({
+          optionName: opt.name,
+          criterionName: crit.name,
+          primaryScore: s1,
+          peerScore: s2,
+          delta: Number(delta.toFixed(1)),
+        });
+      }
+    }
+  }
+  return out.sort((a, b) => b.delta - a.delta);
 }
