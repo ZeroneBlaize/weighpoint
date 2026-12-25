@@ -19,6 +19,7 @@ Spreadsheets hide decision fragility. When engineering teams evaluate architectu
 - **Live SVG Sensitivity Tornado Chart & Full Matrix Editing** — rename, summarize, add, or delete options and criteria live while watching the `#1 vs. #2` sensitivity sweep update instantaneously.
 - **Shareable `#state=` URL & Peer Reviewer Disagreement Diff** — share full matrices with zero backend via URL hash and compare teammates' `.weighpoint.json` files to spotlight high-disagreement scores (`Δ >= 3`).
 - **Pre-Mortem & Git-Ready `ADR-001.md` Export** — capture failure modes, 90-day early warning signals, and mitigations alongside your decision scores and export clean Markdown ready for `docs/adr/`.
+- **Local Multi-ADR Workspace History & Executive Print/PDF Handout** — organize `ADR-001`, `ADR-002`, ... offline in `localStorage` and print or save a clean monochrome 1-page review handout (`@media print`).
 
 ---
 

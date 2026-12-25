@@ -561,3 +561,77 @@ pre {
   margin: 6px 0 0;
   padding-left: 18px;
 }
+
+.adr-history-bar {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.adr-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+
+.adr-chip-load {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  font-family: var(--mono);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.adr-chip-del {
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink-muted);
+  padding: 4px 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+@media print {
+  .topbar,
+  .footer,
+  .btn-group,
+  .adr-history-bar,
+  .icon-btn,
+  .preset-pill {
+    display: none !important;
+  }
+
+  body,
+  .app-shell,
+  .panel,
+  .kpi-card {
+    background: #ffffff !important;
+    color: #18181b !important;
+  }
+
+  .main-wrap {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .two-col {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 12px !important;
+  }
+
+  .panel {
+    break-inside: avoid;
+    border-color: #d4d4d8 !important;
+  }
+}

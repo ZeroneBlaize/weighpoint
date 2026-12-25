@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   Check,
   Copy,
   Download,
@@ -10,6 +11,7 @@ import {
   Lock,
   Moon,
   Plus,
+  Printer,
   Scale,
   Sun,
   Trash2,
@@ -43,6 +45,25 @@ function downloadText(filename: string, content: string, mime = 'text/plain;char
   URL.revokeObjectURL(url);
 }
 
+const ADR_STORE_KEY = 'weighpoint_adrs_v1';
+
+interface SavedAdrEntry {
+  id: string;
+  savedAt: string;
+  workspace: DecisionWorkspace;
+}
+
+function loadAdrHistory(): SavedAdrEntry[] {
+  try {
+    const raw = localStorage.getItem(ADR_STORE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedAdrEntry[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [activeTab, setActiveTab] = useState<ActiveTab>('matrix');
@@ -57,12 +78,21 @@ export function App() {
   const [statusNote, setStatusNote] = useState('');
   const [peerLabel, setPeerLabel] = useState<string>('');
   const [disagreements, setDisagreements] = useState<ReviewerDisagreement[]>([]);
+  const [savedAdrs, setSavedAdrs] = useState<SavedAdrEntry[]>(() => loadAdrHistory());
   const importRef = useRef<HTMLInputElement | null>(null);
   const peerRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADR_STORE_KEY, JSON.stringify(savedAdrs));
+    } catch {
+      // ignore storage errors
+    }
+  }, [savedAdrs]);
 
   const report = useMemo(() => analyzeDecision(ws), [ws]);
   const adrMarkdown = useMemo(() => generateAdrMarkdown(ws, report), [ws, report]);
@@ -138,6 +168,40 @@ export function App() {
     } catch {
       setStatusNote('Updated browser address bar with shareable #state URL.');
     }
+  };
+
+  const handleSaveAdrLocally = () => {
+    const entryId = `adr-${ws.adrNumber}-${slugifyTitle(ws.title)}`;
+    const entry: SavedAdrEntry = {
+      id: entryId,
+      savedAt: new Date().toISOString().slice(0, 10),
+      workspace: structuredClone(ws),
+    };
+    setSavedAdrs((prev) => [entry, ...prev.filter((a) => a.id !== entryId)].slice(0, 25));
+    setStatusNote(`Saved ADR-${ws.adrNumber} to local browser workspace history.`);
+  };
+
+  const handleNewBlankAdr = () => {
+    const nextNum = String(savedAdrs.length + 3).padStart(3, '0');
+    setPresetId('custom');
+    setWs({
+      version: '1.0',
+      adrNumber: nextNum,
+      title: 'New Architecture Decision',
+      status: 'Proposed',
+      context: '',
+      criteria: [
+        { id: 'c1', name: 'Reliability', weight: 40, rationale: '' },
+        { id: 'c2', name: 'Delivery Speed', weight: 30, rationale: '' },
+        { id: 'c3', name: 'Total Cost', weight: 30, rationale: '' },
+      ],
+      options: [
+        { id: 'o1', name: 'Option A', summary: '', scores: { c1: 8, c2: 7, c3: 7 } },
+        { id: 'o2', name: 'Option B', summary: '', scores: { c1: 7, c2: 9, c3: 6 } },
+      ],
+      preMortem: [],
+    });
+    setStatusNote(`Started new ADR-${nextNum}.`);
   };
 
   const handlePeerCompare = (e: ChangeEvent<HTMLInputElement>) => {
@@ -364,6 +428,23 @@ export function App() {
               </div>
 
               <div className="btn-group">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="save-adr-local-btn"
+                  onClick={handleSaveAdrLocally}
+                >
+                  <BookmarkPlus size={14} />
+                  Save ADR
+                </button>
+                <button type="button" className="btn-secondary" onClick={handleNewBlankAdr}>
+                  <Plus size={14} />
+                  New ADR
+                </button>
+                <button type="button" className="btn-secondary" onClick={() => window.print()}>
+                  <Printer size={14} />
+                  Print / PDF
+                </button>
                 <button type="button" className="btn-secondary" onClick={() => void handleCopyShareUrl()}>
                   {sharedCopied ? <Check size={14} /> : <Link2 size={14} />}
                   {sharedCopied ? 'Link Copied' : 'Share URL'}
@@ -408,6 +489,34 @@ export function App() {
             </div>
             <input ref={importRef} type="file" accept=".json" hidden onChange={handleImport} />
             <input ref={peerRef} type="file" accept=".json" hidden onChange={handlePeerCompare} />
+            {savedAdrs.length > 0 && (
+              <div className="adr-history-bar" aria-label="Saved local ADRs">
+                <span className="muted-note">Local ADR History:</span>
+                {savedAdrs.map((item) => (
+                  <span key={item.id} className="adr-chip">
+                    <button
+                      type="button"
+                      className="adr-chip-load"
+                      onClick={() => {
+                        setWs(structuredClone(item.workspace));
+                        setPresetId('custom');
+                        setStatusNote(`Switched to saved ADR-${item.workspace.adrNumber}.`);
+                      }}
+                    >
+                      ADR-{item.workspace.adrNumber}: {item.workspace.title.slice(0, 26)}
+                    </button>
+                    <button
+                      type="button"
+                      className="adr-chip-del"
+                      aria-label={`Delete saved ADR-${item.workspace.adrNumber}`}
+                      onClick={() => setSavedAdrs((prev) => prev.filter((a) => a.id !== item.id))}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             {statusNote && (
               <p className="muted-note" style={{ marginBottom: 0 }}>
                 {statusNote}
